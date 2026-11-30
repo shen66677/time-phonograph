@@ -1,0 +1,14 @@
+﻿{
+  "name": "时光留声机",
+  "short_name": "留声机",
+  "description": "替你问对问题，让爱不留遗憾。AI 辅助长辈人生访谈。",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FBF7EE",
+  "theme_color": "#1C2430",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
