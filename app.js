@@ -1,4 +1,4 @@
-﻿/* 时光留声机 · 应用逻辑 */
+/* 时光留声机 · 应用逻辑 */
 (() => {
   'use strict';
 
@@ -370,6 +370,7 @@
       turns: [], startedAt: Date.now(), current: null,
       recording: false, asr: null, recorder: null, stream: null, chunks: [],
       finalText: '', interim: '', lastAudio: null, submitting: false, note: '',
+      phase: 'ask', followups: [], followupsDone: false,
     };
   }
 
@@ -418,10 +419,8 @@
   }
 
   function renderProbes() {
-    const q = live.qs[live.idx];
-    const list = (q.probes || []).filter((p) => !live.usedProbes.has(p)).slice(0, 3);
-    if (!list.length) return '';
-    return list.map((p) => `<button class="probe" data-act="probe" data-text="${esc(p)}">${esc(p)}</button>`).join('');
+    // 追问建议改为“回答之后”出现，见 renderTurns()
+    return '';
   }
 
   function renderTurns() {
@@ -433,11 +432,24 @@
         <div class="iv-empty-text">正在聆听<br><em>不用急着回答，等他想一想。</em></div>
       </div>`;
     }
-    return turns.slice(-6).map((t) => `
+    let html = turns.slice(-6).map((t) => `
       <div class="turn ${t.role}">
         <div class="who">${t.role === 'q' ? '问' : esc(state.elder.relation) + '说'}</div>
         <div class="txt">${esc(t.text)}</div>
       </div>`).join('');
+
+    if (live.phase === 'thinking') {
+      html += `<div class="ai-think"><span class="spinner"></span><span>AI 正在想下一句……</span></div>`;
+    }
+
+    if (live.phase === 'choose' && (live.followups || []).length) {
+      html += `<div class="followups">
+        <div class="fu-title">AI 想追问</div>
+        ${live.followups.map((q, i) => `<button class="fu" data-act="probe" data-text="${esc(q)}"><b>${i + 1}</b><span>${esc(q)}</span></button>`).join('')}
+      </div>`;
+    }
+
+    return html;
   }
 
   function paintQuestion() {
@@ -464,20 +476,35 @@
     live.turns.push({ role: 'q', text });
     live.finalText = '';
     live.interim = '';
+    live.phase = 'ask';
+    live.followups = [];
+    live.followupsDone = false;
     const lv = $('#iv-live');
     if (lv) lv.innerHTML = '';
     paintQuestion();
     paintTurns();
   }
 
+  const DEMO_ANSWER = '我十七岁跟师傅学木工，第一天他让我磨了一上午的刨子，手都磨破了。';
+
   function mountInterview() {
     if (!live) return;
     if (!live.current) ask(live.qs[0].q, 'main');
     startTimer();
     const ta = $('#answer-text');
-    if (ta) ta.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitFromText(); }
-    });
+    if (ta) {
+      ta.value = '';
+      ta.addEventListener('keydown', (e) => {
+        // 演示模式：在“改用打字”的输入框里按 Enter，自动填入示例回答并提交
+        if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault();
+          if (!ta.value.trim()) ta.value = DEMO_ANSWER;
+          setTimeout(() => { if (live && !live.submitting) submitFromText(); }, 320);
+          return;
+        }
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitFromText(); }
+      });
+    }
   }
 
   function startTimer() {
@@ -597,14 +624,34 @@
     paintTurns();
     const lv = $('#iv-live'); if (lv) lv.innerHTML = '';
     const ta = $('#answer-text'); if (ta) ta.value = '';
+    $('#iv-text')?.classList.add('hidden');
     const hint = $('#mic-hint');
     if (hint) hint.innerHTML = '<b>记下了</b>AI 正在想下一句……';
+
+    live.submitting = false;
+
+    // 第一次回答完，AI 先“想一想”，再把三条追问建议摆出来
+    if (live.probeCount === 0 && !live.followupsDone) {
+      live.followupsDone = true;
+      live.phase = 'thinking';
+      paintTurns();
+      const hint = $('#mic-hint');
+      if (hint) hint.innerHTML = '<b>AI 正在想下一句……</b>它会在刚才的回答里找细节';
+      setTimeout(() => {
+        if (!live || live.phase !== 'thinking') return;
+        live.phase = 'choose';
+        live.followups = (live.qs[live.idx].probes || []).slice(0, 3);
+        paintTurns();
+        const h = $('#mic-hint');
+        if (h) h.innerHTML = '<b>AI 想追问</b>点一个继续，或直接说下一段';
+      }, 1600);
+      return;
+    }
 
     let nxt = null;
     if (state.aiEnabled) nxt = await nextAI(text);
     if (!nxt) nxt = nextLocal(text);
 
-    live.submitting = false;
     if (nxt.kind === 'end') { finishSession(true); return; }
 
     if (nxt.kind === 'main') {
@@ -1182,6 +1229,7 @@
       if (!live || live.submitting) return;
       const text = t.dataset.text;
       live.usedProbes.add(text);
+      live.probeCount = 2;
       ask(text, 'probe', '顺着刚才的话，再往下问一层');
       return;
     }
