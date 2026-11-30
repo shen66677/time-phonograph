@@ -90,7 +90,8 @@
   var cover = document.getElementById('cover');
   if (!cover) return;
   var qp = new URLSearchParams(location.search);
-  if (qp.has('view') || qp.has('skipcover') || sessionStorage.getItem('sgl_cover_seen')) {
+  var forceCover = qp.has('cover');
+  if (!forceCover && (qp.has('view') || qp.has('skipcover') || sessionStorage.getItem('sgl_cover_seen'))) {
     cover.remove();
     return;
   }
